@@ -25,3 +25,14 @@ From code, `MailSyncService::syncFolder($account, 'INBOX', limit: 50)` returns a
 ## Reading
 
 `MailMessageRepository` reads an owner's mails, every account mixed: `findLatestOfOwner($owner, $limit, $offset)` the newest first, `countOfOwner()`, `findOneOfOwner($id, $owner)` — another's is none —, and `findAccountAddresses($message)`, the addresses a mail was received at.
+
+## Filters written elsewhere
+
+An owner's Thunderbird filters are kept as `MailFilter` (`mail_filter`): the rule as written (`raw`) and as read — its conditions (`field`, `operator`, `value`), whether `any` or `all` must hold, its actions (`type`, `value`, and for a folder its path: `mailbox://nobody@Local%20Folders/PERSO/LOGEMENT` → `PERSO/LOGEMENT`) —, the address whose mails it sorted, its place among its source's. Nothing applies them yet: they are what sorting here starts from, their folders what labels it.
+
+```bash
+bin/console mail-client:import:thunderbird-filters <profile-or-copy> <owner> --prefs=<profile>/prefs.js
+bin/console mail-client:import:thunderbird-filters <old-profile> <owner> --source=thunderbird-2024 --prefs=<old-profile>/prefs.js
+```
+
+Each `msgFilterRules.dat` under the directory is a source, named after its directory under `--source` (`thunderbird/ImapMail/imap.gmail.com`); imported again, its rules are replaced. The `prefs.js` given say which address each directory read — several, the first to tell wins, an old profile's naming accounts since removed.
