@@ -21,3 +21,7 @@ The new mails of a folder — above its highest UID read — are fetched oldest 
 Fetching peeks: the server's `\Seen` is not set, and nothing else changes there.
 
 From code, `MailSyncService::syncFolder($account, 'INBOX', limit: 50)` returns a `MailSyncResult` — what was pending, fetched, new, already known, and what could not be read of a mail (its source is kept all the same).
+
+## Reading
+
+`MailMessageRepository` reads an owner's mails, every account mixed: `findLatestOfOwner($owner, $limit, $offset)` the newest first, `countOfOwner()`, `findOneOfOwner($id, $owner)` — another's is none —, and `findAccountAddresses($message)`, the addresses a mail was received at.
