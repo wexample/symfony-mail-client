@@ -1,0 +1,23 @@
+## What is kept
+
+| Entity | Table | |
+|---|---|---|
+| `MailAccount` | `mail_account` | A mailbox mails are read from: its owner, its credential (gone, the account and its mails stay), its address. One per mailbox credential, added the first time a sync asks for it. |
+| `MailFolder` | `mail_folder` | A folder of an account as far as read: its UIDVALIDITY and the highest UID fetched. Sync bookkeeping, not a place mails are kept in. |
+| `MailMessage` | `mail_message` | A mail, its owner's: subject, addresses, date, text and HTML, the Message-IDs it answers and of its thread, its attachments' count, read or not. Unique per owner by its fingerprint — `mid:<message-id>`, or `sha256:<source>` without one. |
+| `MailMessageSource` | `mail_message_source` | The mail as it arrived, bytes, apart so that a list never loads it. |
+| `MailMessageLocation` | `mail_message_location` | Where a mail was found: a folder, a UID, the server's flags then. A mail in two folders or two accounts has two. |
+
+## Fetching
+
+```bash
+bin/console mail-client:sync --dry-run                        # what each account holds above what was read
+bin/console mail-client:sync                                  # every account's INBOX
+bin/console mail-client:sync ada@example.com --folder='[Gmail]/Sent Mail' --limit=200
+```
+
+The new mails of a folder — above its highest UID read — are fetched oldest first, twenty at a time, each chunk saved before the next is asked: a sync stopped, or held to `--limit`, goes on from there the next time. A mail already here is not stored again; only where it was found is added. Its UIDVALIDITY changed, a folder is read again from the start, its mails recognized by their fingerprint.
+
+Fetching peeks: the server's `\Seen` is not set, and nothing else changes there.
+
+From code, `MailSyncService::syncFolder($account, 'INBOX', limit: 50)` returns a `MailSyncResult` — what was pending, fetched, new, already known, and what could not be read of a mail (its source is kept all the same).

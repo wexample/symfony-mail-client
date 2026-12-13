@@ -1,0 +1,11 @@
+services:
+    _defaults:
+        autowire: true
+        autoconfigure: true
+        public: false
+        bind:
+            $credentialType: '%wexample_symfony_mail_client.credential_type%'
+            $credentialClass: '%wexample_symfony_wallet.credential_class%'
+
+    Wexample\SymfonyMailClient\:
+        resource: '../../{Command,Repository,Service}'
