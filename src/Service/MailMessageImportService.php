@@ -85,9 +85,18 @@ final readonly class MailMessageImportService
         return $message;
     }
 
-    /** @param list<string> $flags */
+    /**
+     * Where a mail was found. Read there, it is read: a mail read in one of
+     * its places is read here.
+     *
+     * @param list<string> $flags
+     */
     public function addLocation(MailMessage $message, MailFolder $folder, int $uid, array $flags): MailMessageLocation
     {
+        if (! $message->isSeen() && in_array('\\Seen', $flags, true)) {
+            $message->setSeen(true);
+        }
+
         $location = $this->locationRepository->createNewMailMessageLocation($message, $folder, $uid, $flags);
         $this->entityManager->persist($location);
 
