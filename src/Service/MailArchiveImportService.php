@@ -3,7 +3,6 @@
 namespace Wexample\SymfonyMailClient\Service;
 
 use DirectoryTree\ImapEngine\FileMessage;
-use DirectoryTree\ImapEngine\Mbox;
 use Doctrine\ORM\EntityManagerInterface;
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
@@ -14,6 +13,7 @@ use Wexample\SymfonyMailClient\Entity\MailAccount;
 use Wexample\SymfonyMailClient\Entity\MailFolder;
 use Wexample\SymfonyMailClient\Entity\MailMessage;
 use Wexample\SymfonyMailClient\Entity\MailMessageLocation;
+use Wexample\SymfonyMailClient\Helper\MboxHelper;
 use Wexample\SymfonyMailClient\Repository\MailAccountRepository;
 use Wexample\SymfonyMailClient\Repository\MailFolderRepository;
 
@@ -73,7 +73,7 @@ final readonly class MailArchiveImportService
      * Thunderbird removed but did not compact away yet is left out; its read
      * state is kept.
      *
-     * @param list<string> $exclude Folders left out: `Trash`, `SPAM`…
+     * @param list<string> $exclude Folders left out, at any depth: `Trash`, `SPAM`…
      * @param callable(MailSyncResult): void|null $onChunk
      */
     public function importMbox(UserEntityInterface $owner, string $name, string $directory, array $exclude = [], bool $dryRun = false, ?callable $onChunk = null): MailSyncResult
@@ -84,16 +84,14 @@ final readonly class MailArchiveImportService
         foreach ($this->findFiles($directory, $isMbox) as $relative) {
             $folder = str_replace('.sbd/', '/', $relative);
 
-            if (! in_array($folder, $exclude, true) && ! in_array(explode('/', $folder)[0], $exclude, true)) {
+            // Left out wherever it lies: `Trash`, as `INBOX/Trash` or `imap.gmail.com/[Gmail]/Corbeille`.
+            if ([] === array_intersect(explode('/', $folder), $exclude)) {
                 $files[$folder][] = $relative;
             }
         }
 
         return $this->import($owner, $name, $files, true, $dryRun, $onChunk, static function (string $relative) use ($directory): iterable {
-            foreach ((new Mbox($directory.'/'.$relative))->messages() as $message) {
-                // The mbox's envelope line, not the mail's.
-                yield preg_replace('/\A From [^\n]*\n/', '', (string) $message);
-            }
+            yield from MboxHelper::readMessages($directory.'/'.$relative);
         });
     }
 
