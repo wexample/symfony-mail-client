@@ -24,7 +24,7 @@ From code, `MailSyncService::syncFolder($account, 'INBOX', limit: 50)` returns a
 
 ## Reading
 
-`MailMessageRepository` reads an owner's mails, every account mixed: `findLatestOfOwner($owner, $limit, $offset)` the newest first, `countOfOwner()`, `findOneOfOwner($id, $owner)` — another's is none —, and `findAccountAddresses($message)`, the addresses a mail was received at.
+`MailMessageRepository` reads an owner's mails, every account mixed, the newest first: `findOfOwner($owner, $query, $limit, $offset)` and `countOfOwner()` for what a list shows (`MailMessageQuery`: a view — `all`, `unread`, `unsorted` (no label, left to sort by hand), `trash` — and maybe a label; the trash shows only in its own view), `countViews()` and `countByLabel()` — total and unread, the trash left out — for what a menu counts, `findOneOfOwner($id, $owner)` — another's is none —, `findLabelPaths($message)`, and `findAccountAddresses($message)`, the addresses a mail was received at.
 
 ## Filters written elsewhere
 
