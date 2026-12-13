@@ -49,3 +49,16 @@ bin/console mail-client:import:archive mbox '<profile>/Mail/Local Folders' <owne
 `--dry-run` reads everything and says what would be new, and its size, against what is already here. A mbox is read a mail at a time (`MboxHelper`): a mail starts on a bare `From ` line — Thunderbird's IMAP offline stores write it right after the mail before — or a dated one, and that envelope line is left out. Its folder is its path, `.sbd` dropped (`PERSO.sbd/SANTE` → `PERSO/SANTE`); `Trash`, `SPAM`, `CODES` and `Unsent Messages` are left out at any depth unless `--exclude` says otherwise, and so is a mail Thunderbird removed but did not compact away yet (`X-Mozilla-Status` 0x0008) — its read state (0x0001) is kept. Directories starting with a dot are left out. A mail in an archive has no UID: its place in its folder stands for one.
 
 The sync and the imports read a mail the same way (`MailMessageImportService`): its fields, its source, recognized by its fingerprint.
+
+## Labels and rules
+
+What a mail is about is a `MailLabel` (`mail_label`), its owner's, a path (`PERSO/SANTE`) whose parents read in it. A mail will wear as many as it needs, whatever account brought it.
+
+A `MailRule` (`mail_rule`) sorts the owner's mails: when any — or all — of its conditions hold, it puts its label on, marks the mail read, or puts it in the trash. It holds for every account but those it excludes (`excludedAddresses`): written once, not once an account.
+
+```bash
+bin/console mail-client:rules:build <owner> --dry-run   # what the imported filters make
+bin/console mail-client:rules:build <owner>
+```
+
+The owner's imported filters make one rule per thing done — a label, marking read, the trash —, their conditions gathered without repeats, the filters they come from kept (`origins`). A filter asking all of several conditions cannot join a rule asking any: it stays a rule of its own. Filters touching only junk scores are left out. Built again, the rules made from filters (`origin: filters`) are made again; those written here stay. Nothing applies the rules yet.
