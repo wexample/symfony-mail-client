@@ -133,6 +133,10 @@ final readonly class MailSyncService
     }
 
     /**
+     * A chunk in two steps: its headers first, then the bodies of the mails
+     * not here yet — one found again, in another folder, costs a header, not
+     * a download.
+     *
      * @param list<int> $uids
      */
     private function importChunk(FolderInterface $remote, MailAccount $account, MailFolder $folder, array $uids, MailSyncResult $result): void
@@ -140,10 +144,40 @@ final readonly class MailSyncService
         $owner = $account->getOwner();
         /** @var array<string, MailMessage> $created Those of this chunk, not flushed yet. */
         $created = [];
+        $toFetch = [];
+
+        $heads = $remote->messages()
+            ->leaveUnread()
+            ->uid($uids)
+            ->withHeaders()
+            ->withFlags()
+            ->get();
+
+        /** @var MessageInterface $head */
+        foreach ($heads as $head) {
+            $messageId = $this->readMessageId($head);
+            $message = null === $messageId
+                ? null
+                : $this->messageRepository->findOneBy(['owner' => $owner, 'fingerprint' => MailMessageHelper::fingerprint($messageId, '')]);
+
+            if (null === $message) {
+                $toFetch[] = $head->uid();
+
+                continue;
+            }
+
+            ++$result->fetched;
+            ++$result->known;
+            $this->addLocation($message, $folder, $head);
+        }
+
+        if ([] === $toFetch) {
+            return;
+        }
 
         $messages = $remote->messages()
             ->leaveUnread()
-            ->uid($uids)
+            ->uid($toFetch)
             ->withHeaders()
             ->withBody()
             ->withFlags()
@@ -154,13 +188,7 @@ final readonly class MailSyncService
         foreach ($messages as $remoteMessage) {
             ++$result->fetched;
             $raw = (string) $remoteMessage;
-            $messageId = null;
-
-            try {
-                $messageId = MailMessageHelper::normalizeMessageId($remoteMessage->messageId());
-            } catch (Throwable) {
-            }
-
+            $messageId = $this->readMessageId($remoteMessage);
             $fingerprint = MailMessageHelper::fingerprint($messageId, $raw);
             $message = $created[$fingerprint] ?? $this->messageRepository->findOneBy(['owner' => $owner, 'fingerprint' => $fingerprint]);
 
@@ -184,13 +212,27 @@ final readonly class MailSyncService
                 ++$result->created;
             }
 
-            $this->entityManager->persist($this->locationRepository->createNewMailMessageLocation(
-                $message,
-                $folder,
-                $remoteMessage->uid(),
-                array_values($remoteMessage->flags()),
-            ));
+            $this->addLocation($message, $folder, $remoteMessage);
         }
+    }
+
+    private function readMessageId(MessageInterface $message): ?string
+    {
+        try {
+            return MailMessageHelper::normalizeMessageId($message->messageId());
+        } catch (Throwable) {
+            return null;
+        }
+    }
+
+    private function addLocation(MailMessage $message, MailFolder $folder, MessageInterface $remoteMessage): void
+    {
+        $this->entityManager->persist($this->locationRepository->createNewMailMessageLocation(
+            $message,
+            $folder,
+            $remoteMessage->uid(),
+            array_values($remoteMessage->flags()),
+        ));
     }
 
     /** What is read and searched of a mail; its source is kept whatever this manages. */
