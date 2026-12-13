@@ -62,3 +62,17 @@ bin/console mail-client:rules:build <owner>
 ```
 
 The owner's imported filters make one rule per thing done — a label, marking read, the trash —, their conditions gathered without repeats, the filters they come from kept (`origins`). A filter asking all of several conditions cannot join a rule asking any: it stays a rule of its own. Filters touching only junk scores are left out. Built again, the rules made from filters (`origin: filters`) are made again; those written here stay. Nothing applies the rules yet.
+
+## Sorting
+
+```bash
+bin/console mail-client:sort <owner> --dry-run   # what it would do
+bin/console mail-client:sort <owner>             # the mails not sorted yet
+bin/console mail-client:sort <owner> --all       # every mail again
+```
+
+A mail gets the labels of the folders it was found in, then those of the rules it meets, in their order — labels add up, as Gmail's do: two rules, two labels. A folder sorted by its owner (`PERSO/SANTE`) gives its path; one every mailbox has gives one label whatever its name (`Envoyés`, `Brouillons`, `Suivis`); one saying nothing of a mail (`INBOX`, `[Gmail]/Tous les messages`, a year under `Archives`), or a trash, gives none (`MailFolderLabelHelper`, IMAP's UTF-7 names read). A rule holds unless every account the mail came through is one it excludes; marking read sets `seen`, the trash sets `trashedAt` — nothing is deleted. A mail labelled by nothing nor thrown away is left to sort by hand.
+
+Each label a mail wears says why (`MailMessageLabel`): a rule — which —, its folder, or its owner. `--all` takes back the rules' labels first and puts them again; the folders' and the owner's stay. The sync and the archive imports sort what they bring.
+
+The conditions read the mail as Thunderbird does (`MailRuleHelper`): `from` the sender as written, `all addresses` the sender and every recipient, `body` the text; `contains`, `doesn't contain`, `is`, `isn't`, `begins with`, `ends with`, without case. A custom header, an address book, or a value left empty never holds.

@@ -13,11 +13,12 @@ use Symfony\Component\Security\Core\User\UserProviderInterface;
 use Wexample\SymfonyHelpers\Entity\Interfaces\UserEntityInterface;
 use Wexample\SymfonyMailClient\Class\MailSyncResult;
 use Wexample\SymfonyMailClient\Service\MailArchiveImportService;
+use Wexample\SymfonyMailClient\Service\MailSortService;
 
 /**
  * Brings in the mails kept on disk — a directory of .eml, a Thunderbird
  * profile's Local Folders — as an archive account of their owner. Reads
- * only; imported twice, an archive adds nothing.
+ * only; imported twice, an archive adds nothing. What it brought is sorted.
  */
 #[AsCommand(
     name: 'mail-client:import:archive',
@@ -33,6 +34,7 @@ final class MailArchiveImportCommand extends Command
 
     public function __construct(
         private readonly MailArchiveImportService $importService,
+        private readonly MailSortService $sortService,
         private readonly UserProviderInterface $userProvider,
     ) {
         parent::__construct();
@@ -87,6 +89,11 @@ final class MailArchiveImportCommand extends Command
         $io->success($dryRun
             ? sprintf('%d mails would be read: %d new (%s), %d already here or twice in it; %d left out as removed.', $result->fetched, $result->created, round($result->bytes / 1048576).' MB', $result->known, $result->skipped)
             : sprintf('%d mails read: %d new, %d already here; %d left out as removed.', $result->fetched, $result->created, $result->known, $result->skipped));
+
+        if (! $dryRun && $result->created > 0) {
+            $sorted = $this->sortService->sort($owner);
+            $io->writeln(sprintf('%d new mails sorted: %d labelled, %d left to sort by hand.', $sorted->sorted, $sorted->withLabel, $sorted->unsorted));
+        }
 
         return Command::SUCCESS;
     }

@@ -17,7 +17,7 @@ use Wexample\SymfonyMailClient\Repository\MailRuleRepository;
  * once, the conditions of the filters doing it gathered without repeats. A
  * filter asking all of several conditions cannot join a rule asking any: it
  * stays a rule of its own. A filter doing nothing kept here — junk scores —
- * is left out. Built again, the rules made from filters are replaced; those
+ * is left out, and so is a condition left empty. Built again, the rules made from filters are replaced; those
  * written here stay.
  */
 final readonly class MailRuleBuilderService
@@ -76,6 +76,11 @@ final readonly class MailRuleBuilderService
             ];
 
             foreach ($conditions as $condition) {
+                // A row left empty in the filter's editor asks nothing.
+                if ('' === trim($condition['value'])) {
+                    continue;
+                }
+
                 $groups[$key]['conditions'][$condition['field'].'|'.$condition['operator'].'|'.mb_strtolower($condition['value'])] = $condition;
             }
 

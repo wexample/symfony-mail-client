@@ -20,6 +20,7 @@ use Wexample\SymfonyMailClient\Repository\MailMessageRepository;
 #[ORM\Table(name: 'mail_message')]
 #[ORM\UniqueConstraint(name: 'mail_message_owner_fingerprint', columns: ['owner_id', 'fingerprint'])]
 #[ORM\Index(name: 'mail_message_owner_date', columns: ['owner_id', 'date'])]
+#[ORM\Index(name: 'mail_message_owner_sorted', columns: ['owner_id', 'sorted_at'])]
 class MailMessage extends AbstractEntity
 {
     #[ORM\ManyToOne(targetEntity: UserEntityInterface::class)]
@@ -88,6 +89,14 @@ class MailMessage extends AbstractEntity
 
     #[ORM\Column(type: Types::DATETIME_IMMUTABLE)]
     private DateTimeImmutable $dateImported;
+
+    /** Put in the trash — by a rule or its owner —, kept until the trash is emptied; null, not there. */
+    #[ORM\Column(type: Types::DATETIME_IMMUTABLE, nullable: true)]
+    private ?DateTimeImmutable $trashedAt = null;
+
+    /** When the rules last went over it; null, not yet: what a sort picks up. */
+    #[ORM\Column(type: Types::DATETIME_IMMUTABLE, nullable: true)]
+    private ?DateTimeImmutable $sortedAt = null;
 
     public function __construct(UserEntityInterface $owner, string $fingerprint)
     {
@@ -305,5 +314,34 @@ class MailMessage extends AbstractEntity
     public function getDateImported(): DateTimeImmutable
     {
         return $this->dateImported;
+    }
+
+    public function getTrashedAt(): ?DateTimeImmutable
+    {
+        return $this->trashedAt;
+    }
+
+    public function isTrashed(): bool
+    {
+        return null !== $this->trashedAt;
+    }
+
+    public function setTrashedAt(?DateTimeImmutable $trashedAt): static
+    {
+        $this->trashedAt = $trashedAt;
+
+        return $this;
+    }
+
+    public function getSortedAt(): ?DateTimeImmutable
+    {
+        return $this->sortedAt;
+    }
+
+    public function setSortedAt(?DateTimeImmutable $sortedAt): static
+    {
+        $this->sortedAt = $sortedAt;
+
+        return $this;
     }
 }

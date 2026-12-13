@@ -12,12 +12,13 @@ use Symfony\Component\Console\Style\SymfonyStyle;
 use Throwable;
 use Wexample\SymfonyMailClient\Class\MailSyncResult;
 use Wexample\SymfonyMailClient\Service\MailAccountService;
+use Wexample\SymfonyMailClient\Service\MailSortService;
 use Wexample\SymfonyMailClient\Service\MailSyncService;
 
 /**
  * Brings home the new mails of a folder of every mailbox account, or of the
  * one named: read only, nothing changed on the servers. Run again, it goes on
- * from where it stopped.
+ * from where it stopped. What it brought is sorted (MailSortService).
  */
 #[AsCommand(
     name: 'mail-client:sync',
@@ -28,6 +29,7 @@ final class MailSyncCommand extends Command
     public function __construct(
         private readonly MailAccountService $accountService,
         private readonly MailSyncService $syncService,
+        private readonly MailSortService $sortService,
     ) {
         parent::__construct();
     }
@@ -86,6 +88,20 @@ final class MailSyncCommand extends Command
             $io->writeln($dryRun
                 ? sprintf('%d new on the server%s.', $result->pending, $result->reset ? ' (its UIDs changed: read again from the start)' : '')
                 : sprintf('%d fetched: %d new, %d already here; %d left on the server.', $result->fetched, $result->created, $result->known, $result->pending - $result->fetched));
+        }
+
+        if (! $dryRun) {
+            // What came in, sorted: each owner's mails not sorted yet.
+            $owners = [];
+
+            foreach ($accounts as $account) {
+                $owners[(string) $account->getOwner()->getId()] = $account->getOwner();
+            }
+
+            foreach ($owners as $owner) {
+                $sorted = $this->sortService->sort($owner);
+                $sorted->sorted > 0 && $io->writeln(sprintf('%d new mails sorted: %d labelled, %d left to sort by hand.', $sorted->sorted, $sorted->withLabel, $sorted->unsorted));
+            }
         }
 
         return $failed ? Command::FAILURE : Command::SUCCESS;
