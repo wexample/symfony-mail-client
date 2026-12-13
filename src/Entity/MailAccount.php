@@ -11,16 +11,20 @@ use Wexample\SymfonyMailClient\Repository\MailAccountRepository;
 use Wexample\SymfonyWallet\Entity\AbstractCredential;
 
 /**
- * A mailbox on a server, read for its owner: where mails come from, not
- * where they are kept — they land in the owner's messages, whatever the
- * account. Opened with its credential (symfony-wallet, the
- * `credential_type`), the app's class given by `resolve_target_entities`;
- * the credential gone, the account and what it brought stay.
+ * Where an owner's mails come from, not where they are kept — they land in
+ * the owner's messages, whatever the account: a mailbox on a server, opened
+ * with its credential (symfony-wallet, the `credential_type`; the app's
+ * class given by `resolve_target_entities`), or an archive imported once —
+ * an .eml directory, a Thunderbird profile —, which has none and is never
+ * synced. The credential gone, the account and what it brought stay.
  */
 #[ORM\Entity(repositoryClass: MailAccountRepository::class)]
 #[ORM\Table(name: 'mail_account')]
 class MailAccount extends AbstractEntity
 {
+    /** What an archive's address starts with: `archive:master`. */
+    final public const string ARCHIVE_PREFIX = 'archive:';
+
     #[ORM\ManyToOne(targetEntity: UserEntityInterface::class)]
     #[ORM\JoinColumn(name: 'owner_id', nullable: false, onDelete: 'CASCADE')]
     private UserEntityInterface $owner;
@@ -40,7 +44,8 @@ class MailAccount extends AbstractEntity
     #[ORM\Column(type: Types::DATETIME_IMMUTABLE, nullable: true)]
     private ?DateTimeImmutable $syncedAt = null;
 
-    public function __construct(UserEntityInterface $owner, AbstractCredential $credential, string $address)
+    /** An archive has no credential: its address names it, `archive:master`. */
+    public function __construct(UserEntityInterface $owner, ?AbstractCredential $credential, string $address)
     {
         parent::__construct();
 
@@ -63,6 +68,12 @@ class MailAccount extends AbstractEntity
     public function getAddress(): string
     {
         return $this->address;
+    }
+
+    /** An archive imported once, not a mailbox read on a server. */
+    public function isArchive(): bool
+    {
+        return str_starts_with($this->address, self::ARCHIVE_PREFIX);
     }
 
     public function getDateCreated(): DateTimeImmutable

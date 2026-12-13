@@ -3,7 +3,7 @@
 namespace Wexample\SymfonyMailClient\Class;
 
 /**
- * What one sync of a folder did: the mails the server held above what was
+ * What one sync of a folder, or one import, did: the mails the server held above what was
  * already read, those fetched now, how many were new here and how many
  * already known — the same mail found again, in another folder or account.
  */
@@ -17,6 +17,12 @@ final class MailSyncResult
     public int $created = 0;
 
     public int $known = 0;
+
+    /** The size of what a dry run would add, in bytes. */
+    public int $bytes = 0;
+
+    /** Read but left out: removed in their archive, waiting to be compacted away. */
+    public int $skipped = 0;
 
     /** Its UIDVALIDITY changed: it was read again from the start. */
     public bool $reset = false;

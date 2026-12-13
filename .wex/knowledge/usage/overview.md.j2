@@ -36,3 +36,16 @@ bin/console mail-client:import:thunderbird-filters <old-profile> <owner> --sourc
 ```
 
 Each `msgFilterRules.dat` under the directory is a source, named after its directory under `--source` (`thunderbird/ImapMail/imap.gmail.com`); imported again, its rules are replaced. The `prefs.js` given say which address each directory read — several, the first to tell wins, an old profile's naming accounts since removed.
+
+## Mails kept on disk
+
+A directory of `.eml`, or a Thunderbird profile's Local Folders, comes in once as an archive: an account of its own, `archive:<name>`, with no credential and never synced, whose folders keep the directories' structure. Read only; imported twice, it adds nothing — a mail already here gains a place, not a copy.
+
+```bash
+bin/console mail-client:import:archive eml <directory> <owner> master --strip=1 --dry-run   # `<year>/<folder>/*.eml`: the year left out
+bin/console mail-client:import:archive mbox '<profile>/Mail/Local Folders' <owner> thunderbird
+```
+
+`--dry-run` reads everything and says what would be new, and its size, against what is already here. A mbox's folder is its path, `.sbd` dropped (`PERSO.sbd/SANTE` → `PERSO/SANTE`); `Trash`, `SPAM`, `CODES` and `Unsent Messages` are left out unless `--exclude` says otherwise, and so is a mail Thunderbird removed but did not compact away yet (`X-Mozilla-Status` 0x0008) — its read state (0x0001) is kept. Directories starting with a dot are left out. A mail in an archive has no UID: its place in its folder stands for one.
+
+The sync and the imports read a mail the same way (`MailMessageImportService`): its fields, its source, recognized by its fingerprint.

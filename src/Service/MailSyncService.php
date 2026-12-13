@@ -6,18 +6,13 @@ use DirectoryTree\ImapEngine\FolderInterface;
 use DirectoryTree\ImapEngine\MessageInterface;
 use Doctrine\ORM\EntityManagerInterface;
 use RuntimeException;
-use Throwable;
 use Wexample\SymfonyMailClient\Class\MailSyncResult;
 use Wexample\SymfonyMailClient\Entity\MailAccount;
 use Wexample\SymfonyMailClient\Entity\MailFolder;
 use Wexample\SymfonyMailClient\Entity\MailMessage;
 use Wexample\SymfonyMailClient\Entity\MailMessageLocation;
 use Wexample\SymfonyMailClient\Helper\MailCredentialHelper;
-use Wexample\SymfonyMailClient\Helper\MailMessageHelper;
 use Wexample\SymfonyMailClient\Repository\MailFolderRepository;
-use Wexample\SymfonyMailClient\Repository\MailMessageLocationRepository;
-use Wexample\SymfonyMailClient\Repository\MailMessageRepository;
-use Wexample\SymfonyMailClient\Repository\MailMessageSourceRepository;
 use Wexample\SymfonyRemoteImap\Service\ImapConnector;
 
 /**
@@ -35,9 +30,7 @@ final readonly class MailSyncService
         private EntityManagerInterface $entityManager,
         private ImapConnector $connector,
         private MailFolderRepository $folderRepository,
-        private MailMessageRepository $messageRepository,
-        private MailMessageSourceRepository $sourceRepository,
-        private MailMessageLocationRepository $locationRepository,
+        private MailMessageImportService $importService,
     ) {
     }
 
@@ -91,7 +84,7 @@ final readonly class MailSyncService
             $folderId = $folder->getId();
 
             foreach (array_chunk($uids, self::CHUNK) as $chunk) {
-                $this->importChunk($remote, $account, $folder, $chunk, $result);
+                $this->importChunk($remote, $folder, $chunk, $result);
                 $folder->advanceLastUid(max($chunk));
                 $this->entityManager->flush();
 
@@ -139,11 +132,10 @@ final readonly class MailSyncService
      *
      * @param list<int> $uids
      */
-    private function importChunk(FolderInterface $remote, MailAccount $account, MailFolder $folder, array $uids, MailSyncResult $result): void
+    private function importChunk(FolderInterface $remote, MailFolder $folder, array $uids, MailSyncResult $result): void
     {
-        $owner = $account->getOwner();
-        /** @var array<string, MailMessage> $created Those of this chunk, not flushed yet. */
-        $created = [];
+        /** @var array<string, MailMessage> $pending */
+        $pending = [];
         $toFetch = [];
 
         $heads = $remote->messages()
@@ -155,10 +147,7 @@ final readonly class MailSyncService
 
         /** @var MessageInterface $head */
         foreach ($heads as $head) {
-            $messageId = $this->readMessageId($head);
-            $message = null === $messageId
-                ? null
-                : $this->messageRepository->findOneBy(['owner' => $owner, 'fingerprint' => MailMessageHelper::fingerprint($messageId, '')]);
+            $message = $this->importService->findByMessageId($folder, $this->importService->readMessageId($head));
 
             if (null === $message) {
                 $toFetch[] = $head->uid();
@@ -168,7 +157,7 @@ final readonly class MailSyncService
 
             ++$result->fetched;
             ++$result->known;
-            $this->addLocation($message, $folder, $head);
+            $this->importService->addLocation($message, $folder, $head->uid(), array_values($head->flags()));
         }
 
         if ([] === $toFetch) {
@@ -187,75 +176,9 @@ final readonly class MailSyncService
         /** @var MessageInterface $remoteMessage */
         foreach ($messages as $remoteMessage) {
             ++$result->fetched;
-            $raw = (string) $remoteMessage;
-            $messageId = $this->readMessageId($remoteMessage);
-            $fingerprint = MailMessageHelper::fingerprint($messageId, $raw);
-            $message = $created[$fingerprint] ?? $this->messageRepository->findOneBy(['owner' => $owner, 'fingerprint' => $fingerprint]);
-
-            if (null !== $message) {
-                ++$result->known;
-            } else {
-                $message = $this->messageRepository->createNewMailMessage($owner, $fingerprint);
-                $message->setMessageId($messageId);
-                $message->setSize($remoteMessage->size());
-                $message->setSeen(in_array('\\Seen', $remoteMessage->flags(), true));
-
-                try {
-                    $this->read($remoteMessage, $message);
-                } catch (Throwable $e) {
-                    $result->warnings[] = sprintf('UID %d of %s: %s', $remoteMessage->uid(), $folder->getPath(), $e->getMessage());
-                }
-
-                $this->entityManager->persist($message);
-                $this->entityManager->persist($this->sourceRepository->createNewMailMessageSource($message, $raw));
-                $created[$fingerprint] = $message;
-                ++$result->created;
-            }
-
-            $this->addLocation($message, $folder, $remoteMessage);
+            $flags = array_values($remoteMessage->flags());
+            $message = $this->importService->findOrCreate($folder, $remoteMessage, (string) $remoteMessage, in_array('\\Seen', $flags, true), $pending, $result);
+            $this->importService->addLocation($message, $folder, $remoteMessage->uid(), $flags);
         }
-    }
-
-    private function readMessageId(MessageInterface $message): ?string
-    {
-        try {
-            return MailMessageHelper::normalizeMessageId($message->messageId());
-        } catch (Throwable) {
-            return null;
-        }
-    }
-
-    private function addLocation(MailMessage $message, MailFolder $folder, MessageInterface $remoteMessage): void
-    {
-        $this->entityManager->persist($this->locationRepository->createNewMailMessageLocation(
-            $message,
-            $folder,
-            $remoteMessage->uid(),
-            array_values($remoteMessage->flags()),
-        ));
-    }
-
-    /** What is read and searched of a mail; its source is kept whatever this manages. */
-    private function read(MessageInterface $remoteMessage, MailMessage $message): void
-    {
-        $address = static fn (?object $address): ?array => null === $address ? null : [
-            'email' => $address->email(),
-            'name' => (string) MailMessageHelper::sanitizeText($address->name()),
-        ];
-        $addresses = static fn (array $list): array => array_values(array_filter(array_map($address, $list)));
-
-        $message
-            ->setSubject(MailMessageHelper::sanitizeText($remoteMessage->subject()))
-            ->setFrom($address($remoteMessage->from()))
-            ->setTo($addresses($remoteMessage->to()))
-            ->setCc($addresses($remoteMessage->cc()))
-            ->setBcc($addresses($remoteMessage->bcc()))
-            ->setReplyTo($address($remoteMessage->replyTo()))
-            ->setDate($remoteMessage->date()?->toDateTimeImmutable())
-            ->setText(MailMessageHelper::sanitizeText($remoteMessage->text()))
-            ->setHtml(MailMessageHelper::sanitizeText($remoteMessage->html()))
-            ->setInReplyTo(MailMessageHelper::extractMessageIds($remoteMessage->header('In-Reply-To')?->getRawValue()))
-            ->setReferences(MailMessageHelper::extractMessageIds($remoteMessage->header('References')?->getRawValue()))
-            ->setAttachmentCount($remoteMessage->attachmentCount());
     }
 }

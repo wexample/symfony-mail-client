@@ -8,7 +8,7 @@ use Wexample\SymfonyMailClient\Entity\MailAccount;
 use Wexample\SymfonyWallet\Entity\AbstractCredential;
 
 /**
- * @method MailAccount saveNewMailAccount(UserEntityInterface $owner, AbstractCredential $credential, string $address)
+ * @method MailAccount saveNewMailAccount(UserEntityInterface $owner, ?AbstractCredential $credential, string $address)
  */
 class MailAccountRepository extends AbstractRepository
 {
@@ -17,7 +17,7 @@ class MailAccountRepository extends AbstractRepository
         return MailAccount::class;
     }
 
-    public function createNewMailAccount(UserEntityInterface $owner, AbstractCredential $credential, string $address): MailAccount
+    public function createNewMailAccount(UserEntityInterface $owner, ?AbstractCredential $credential, string $address): MailAccount
     {
         return new MailAccount($owner, $credential, $address);
     }
