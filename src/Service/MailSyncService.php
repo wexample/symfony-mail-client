@@ -3,6 +3,7 @@
 namespace Wexample\SymfonyMailClient\Service;
 
 use DirectoryTree\ImapEngine\FolderInterface;
+use DirectoryTree\ImapEngine\MailboxInterface;
 use DirectoryTree\ImapEngine\MessageInterface;
 use Doctrine\ORM\EntityManagerInterface;
 use RuntimeException;
@@ -43,69 +44,80 @@ final readonly class MailSyncService
     {
         $credential = $account->getCredential() ?? throw new RuntimeException(sprintf('The account %s has no credential any more.', $account->getAddress()));
         $result = new MailSyncResult();
-        $mailbox = $this->connector->open(MailCredentialHelper::createImapAccess($credential));
 
-        try {
-            $remote = $mailbox->folders()->findOrFail($path);
-            $uidValidity = (int) ($remote->status()['UIDVALIDITY'] ?? 0);
-            $folder = $this->findFolder($account, $path, $dryRun);
-
-            if ($folder->getUidValidity() !== $uidValidity) {
-                $result->reset = null !== $folder->getUidValidity();
-
-                if (! $dryRun) {
-                    // Its UIDs were numbered under another validity: where its mails were is read again.
-                    $this->entityManager->createQuery('DELETE FROM '.MailMessageLocation::class.' location WHERE location.folder = :folder')
-                        ->setParameter('folder', $folder)
-                        ->execute();
-                }
-
-                $folder->resetUidValidity($uidValidity);
+        // One session with the server for the whole of it: opened, told and closed by the connector.
+        $this->connector->session(
+            MailCredentialHelper::createImapAccess($credential),
+            function (MailboxInterface $mailbox) use ($account, $path, $limit, $dryRun, $onChunk, $result): void {
+                $this->syncMailbox($mailbox, $account, $path, $limit, $dryRun, $onChunk, $result);
             }
-
-            $lastUid = $folder->getLastUid();
-            // `n:*` holds the highest UID even below n: those not above the last read are dropped.
-            $uids = array_values(array_filter(
-                array_map('intval', $remote->messages()->uid($lastUid + 1, INF)->uids()->all()),
-                static fn (int $uid): bool => $uid > $lastUid,
-            ));
-            sort($uids);
-            $result->pending = count($uids);
-
-            if (null !== $limit) {
-                $uids = array_slice($uids, 0, $limit);
-            }
-
-            if ($dryRun) {
-                return $result;
-            }
-
-            $accountId = $account->getId();
-            $folderId = $folder->getId();
-
-            foreach (array_chunk($uids, self::CHUNK) as $chunk) {
-                $this->importChunk($remote, $folder, $chunk, $result);
-                $folder->advanceLastUid(max($chunk));
-                $this->entityManager->flush();
-
-                if (null !== $onChunk) {
-                    $onChunk($result);
-                }
-
-                // Let the chunk's mails go, sources included, before the next.
-                $this->entityManager->clear();
-                $account = $this->entityManager->find(MailAccount::class, $accountId);
-                $folder = $this->entityManager->find(MailFolder::class, $folderId);
-            }
-
-            $folder->markSynced();
-            $account->markSynced();
-            $this->entityManager->flush();
-        } finally {
-            $mailbox->disconnect();
-        }
+        );
 
         return $result;
+    }
+
+    /**
+     * What syncFolder() does once the mailbox is open; $result is filled as it goes.
+     *
+     * @param callable(MailSyncResult): void|null $onChunk
+     */
+    private function syncMailbox(MailboxInterface $mailbox, MailAccount $account, string $path, ?int $limit, bool $dryRun, ?callable $onChunk, MailSyncResult $result): void
+    {
+        $remote = $mailbox->folders()->findOrFail($path);
+        $uidValidity = (int) ($remote->status()['UIDVALIDITY'] ?? 0);
+        $folder = $this->findFolder($account, $path, $dryRun);
+
+        if ($folder->getUidValidity() !== $uidValidity) {
+            $result->reset = null !== $folder->getUidValidity();
+
+            if (! $dryRun) {
+                // Its UIDs were numbered under another validity: where its mails were is read again.
+                $this->entityManager->createQuery('DELETE FROM '.MailMessageLocation::class.' location WHERE location.folder = :folder')
+                    ->setParameter('folder', $folder)
+                    ->execute();
+            }
+
+            $folder->resetUidValidity($uidValidity);
+        }
+
+        $lastUid = $folder->getLastUid();
+        // `n:*` holds the highest UID even below n: those not above the last read are dropped.
+        $uids = array_values(array_filter(
+            array_map('intval', $remote->messages()->uid($lastUid + 1, INF)->uids()->all()),
+            static fn (int $uid): bool => $uid > $lastUid,
+        ));
+        sort($uids);
+        $result->pending = count($uids);
+
+        if (null !== $limit) {
+            $uids = array_slice($uids, 0, $limit);
+        }
+
+        if ($dryRun) {
+            return;
+        }
+
+        $accountId = $account->getId();
+        $folderId = $folder->getId();
+
+        foreach (array_chunk($uids, self::CHUNK) as $chunk) {
+            $this->importChunk($remote, $folder, $chunk, $result);
+            $folder->advanceLastUid(max($chunk));
+            $this->entityManager->flush();
+
+            if (null !== $onChunk) {
+                $onChunk($result);
+            }
+
+            // Let the chunk's mails go, sources included, before the next.
+            $this->entityManager->clear();
+            $account = $this->entityManager->find(MailAccount::class, $accountId);
+            $folder = $this->entityManager->find(MailFolder::class, $folderId);
+        }
+
+        $folder->markSynced();
+        $account->markSynced();
+        $this->entityManager->flush();
     }
 
     private function findFolder(MailAccount $account, string $path, bool $dryRun): MailFolder

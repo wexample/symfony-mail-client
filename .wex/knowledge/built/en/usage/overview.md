@@ -22,6 +22,8 @@ Fetching peeks: the server's `\Seen` is not set, and nothing else changes there.
 
 From code, `MailSyncService::syncFolder($account, 'INBOX', limit: 50)` returns a `MailSyncResult` — what was pending, fetched, new, already known, and what could not be read of a mail (its source is kept all the same).
 
+The sync of a folder is one session with its mail server (symfony-remote-imap's `ImapConnector::session()`), opened and closed around it. While the app reports its calls, it is told as one of them — the server, how long it lasted, what went over the wire —, whatever the number of mails it brought.
+
 ## Reading
 
 `MailMessageRepository` reads an owner's mails, every account mixed, the newest first: `findOfOwner($owner, $query, $limit, $offset)` and `countOfOwner()` for what a list shows (`MailMessageQuery`: a view — `all`, `unread`, `unsorted` (no label, left to sort by hand), `trash` — and maybe a label; the trash shows only in its own view), `countViews()` and `countByLabel()` — total and unread, the trash left out — for what a menu counts, `findOneOfOwner($id, $owner)` — another's is none —, `findLabelPaths($message)`, and `findAccountAddresses($message)`, the addresses a mail was received at.
