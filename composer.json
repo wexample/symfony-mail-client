@@ -1,6 +1,6 @@
 {
   "name": "wexample/symfony-mail-client",
-  "version": "4.0.1",
+  "version": "5.0.0",
   "type": "library",
   "license": "MIT",
   "require": {
@@ -8,7 +8,7 @@
     "doctrine/orm": "^3.0",
     "symfony/console": "^7.4 || ^8.0",
     "wexample/symfony-helpers": ">=20.0.0",
-    "wexample/symfony-remote-imap": ">=2.0.0",
+    "wexample/symfony-remote-imap": ">=3.0.0",
     "wexample/symfony-wallet": ">=7.0.0"
   },
   "autoload": {
