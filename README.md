@@ -1,6 +1,6 @@
 # symfony-mail-client
 
-Version: 5.0.0
+Version: 5.0.1
 
 ## Table of Contents
 
