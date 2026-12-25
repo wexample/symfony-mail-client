@@ -54,6 +54,21 @@ final class MailFolderLabelHelper
         return [] === $kept ? null : implode('/', $kept);
     }
 
+    /**
+     * Whether a folder holds nothing to keep — a trash, a junk folder, whatever
+     * a mailbox calls it: what a filter files there is thrown away.
+     */
+    public static function isDiscarded(string $path): bool
+    {
+        foreach (explode('/', $path) as $segment) {
+            if (in_array(mb_strtolower(trim(self::decode($segment))), self::DISCARDED, true)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     /** A folder name as IMAP writes it, modified UTF-7: `Messages envoy&AOk-s` → `Messages envoyés`. */
     public static function decode(string $name): string
     {

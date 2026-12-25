@@ -7,6 +7,7 @@ use Wexample\SymfonyHelpers\Entity\Interfaces\UserEntityInterface;
 use Wexample\SymfonyMailClient\Entity\MailFilter;
 use Wexample\SymfonyMailClient\Entity\MailLabel;
 use Wexample\SymfonyMailClient\Entity\MailRule;
+use Wexample\SymfonyMailClient\Helper\MailFolderLabelHelper;
 use Wexample\SymfonyMailClient\Repository\MailFilterRepository;
 use Wexample\SymfonyMailClient\Repository\MailLabelRepository;
 use Wexample\SymfonyMailClient\Repository\MailRuleRepository;
@@ -44,18 +45,23 @@ final readonly class MailRuleBuilderService
 
         /** @var MailFilter $filter */
         foreach ($this->filterRepository->findBy(['owner' => $owner, 'enabled' => true], ['source' => 'ASC', 'position' => 'ASC']) as $filter) {
-            $label = null;
+            $folder = null;
             $markRead = false;
             $trash = false;
 
             foreach ($filter->getActions() as $action) {
                 match ($action['type']) {
-                    'Move to folder', 'Copy to folder' => $label ??= $action['folder'],
+                    'Move to folder', 'Copy to folder' => $folder ??= $action['folder'],
                     'Mark read' => $markRead = true,
                     'Delete' => $trash = true,
                     default => null,
                 };
             }
+
+            // A folder labels what a filter files into it as it labels the mails found in it — one label for one
+            // folder —, and filing into a trash throws away.
+            $label = null === $folder ? null : MailFolderLabelHelper::labelOf($folder);
+            $trash = $trash || (null !== $folder && MailFolderLabelHelper::isDiscarded($folder));
 
             if (null === $label && ! $markRead && ! $trash) {
                 continue;
