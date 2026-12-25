@@ -55,7 +55,9 @@ final readonly class MailArchiveImportService
         $files = [];
 
         foreach ($this->findFiles($directory, static fn (SplFileInfo $file): bool => 'eml' === strtolower($file->getExtension())) as $relative) {
-            $folder = implode('/', array_slice(explode('/', dirname($relative)), $strip)) ?: 'INBOX';
+            // A file at the root is in no directory, which `dirname()` writes `.`: not a folder's name.
+            $parent = dirname($relative);
+            $folder = implode('/', array_slice('.' === $parent ? [] : explode('/', $parent), $strip)) ?: 'INBOX';
 
             if (! in_array($folder, $exclude, true)) {
                 $files[$folder][] = $relative;
@@ -79,7 +81,10 @@ final readonly class MailArchiveImportService
     public function importMbox(UserEntityInterface $owner, string $name, string $directory, array $exclude = [], bool $dryRun = false, ?callable $onChunk = null): MailSyncResult
     {
         $files = [];
-        $isMbox = static fn (SplFileInfo $file): bool => '' === $file->getExtension() && $file->getSize() > 0;
+        // A folder may be named with a dot (`amazon.fr`): such a file is a mbox when it starts as one,
+        // which an index (`.msf`) or the filters (`.dat`) do not.
+        $isMbox = static fn (SplFileInfo $file): bool => $file->getSize() > 0
+            && ('' === $file->getExtension() || self::startsOnEnvelope($file->getPathname()));
 
         foreach ($this->findFiles($directory, $isMbox) as $relative) {
             $folder = str_replace('.sbd/', '/', $relative);
@@ -235,6 +240,20 @@ final readonly class MailArchiveImportService
     {
         return $this->entityManager->contains($message)
             && null !== $this->entityManager->getRepository(MailMessageLocation::class)->findOneBy(['message' => $message, 'folder' => $folder]);
+    }
+
+    /** Whether a file starts as a mbox does, on an envelope line; only its first bytes are read. */
+    private static function startsOnEnvelope(string $path): bool
+    {
+        if (! $handle = fopen($path, 'rb')) {
+            return false;
+        }
+
+        try {
+            return MboxHelper::isEnvelope((string) fgets($handle, 1024));
+        } finally {
+            fclose($handle);
+        }
     }
 
     /**
