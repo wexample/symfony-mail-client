@@ -50,6 +50,9 @@ final readonly class MailSortService
         $result = new MailSortResult();
         $connection = $this->entityManager->getConnection();
         $ownerId = (string) $owner->getId();
+        // An import or a sync before it may have let the owner go: a label made for that instance
+        // would be refused when saved, so the one the entity manager holds is taken.
+        $owner = $this->entityManager->getReference($owner::class, Uuid::fromString($ownerId));
         $rules = $this->readRules($owner);
         $labels = [];
 
@@ -81,6 +84,8 @@ final readonly class MailSortService
             $lastId = end($ids);
             $places = $this->readPlaces($ids);
             $existing = $this->readLabels($ids);
+            /** @var list<array{0: string, 1: bool, 2: bool, 3: string, 4: string}> $stamps What marks each mail of the chunk as sorted */
+            $stamps = [];
 
             foreach ($rows as $row) {
                 $id = $row['id'];
@@ -156,15 +161,22 @@ final readonly class MailSortService
                     ));
                 }
 
-                $connection->executeStatement(
-                    'UPDATE mail_message SET sorted_at = ?, seen = seen OR ?, trashed_at = CASE WHEN ? THEN COALESCE(trashed_at, ?) ELSE trashed_at END WHERE id = ?',
-                    [$now->format('Y-m-d H:i:s'), $markRead, $trash, $now->format('Y-m-d H:i:s'), $id],
-                    [ParameterType::STRING, ParameterType::BOOLEAN, ParameterType::BOOLEAN, ParameterType::STRING, ParameterType::STRING],
-                );
+                $stamps[] = [$now->format('Y-m-d H:i:s'), $markRead, $trash, $now->format('Y-m-d H:i:s'), $id];
             }
 
             if (! $dryRun) {
                 $this->entityManager->flush();
+
+                // Stamped once its labels are saved: a mail whose labels were refused stays to be
+                // sorted, and the next sort picks it up.
+                foreach ($stamps as $stamp) {
+                    $connection->executeStatement(
+                        'UPDATE mail_message SET sorted_at = ?, seen = seen OR ?, trashed_at = CASE WHEN ? THEN COALESCE(trashed_at, ?) ELSE trashed_at END WHERE id = ?',
+                        $stamp,
+                        [ParameterType::STRING, ParameterType::BOOLEAN, ParameterType::BOOLEAN, ParameterType::STRING, ParameterType::STRING],
+                    );
+                }
+
                 $this->entityManager->clear();
                 $owner = $this->entityManager->getReference($owner::class, Uuid::fromString($ownerId));
             }

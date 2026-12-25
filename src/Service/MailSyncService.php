@@ -42,6 +42,9 @@ final readonly class MailSyncService
      */
     public function syncFolder(MailAccount $account, string $path, ?int $limit = null, bool $dryRun = false, ?callable $onChunk = null): MailSyncResult
     {
+        // An earlier sync lets every entity go after each chunk: an account loaded before it is read
+        // again, or its folder would be taken for a new one. Not saved yet — a dry run —, it is kept as given.
+        $account = $this->entityManager->find(MailAccount::class, $account->getId()) ?? $account;
         $credential = $account->getCredential() ?? throw new RuntimeException(sprintf('The account %s has no credential any more.', $account->getAddress()));
         $result = new MailSyncResult();
 
