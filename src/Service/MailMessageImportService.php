@@ -2,6 +2,7 @@
 
 namespace Wexample\SymfonyMailClient\Service;
 
+use DateTimeZone;
 use DirectoryTree\ImapEngine\MessageInterface;
 use Doctrine\ORM\EntityManagerInterface;
 use Throwable;
@@ -111,6 +112,9 @@ final readonly class MailMessageImportService
             'name' => (string) MailMessageHelper::sanitizeText($address->name()),
         ];
         $addresses = static fn (array $list): array => array_values(array_filter(array_map($address, $list)));
+        // A datetime column keeps what the clock reads, not its zone, and is read back as this server's:
+        // the date is turned from its sender's offset into it first.
+        $date = $mail->date()?->toDateTimeImmutable()->setTimezone(new DateTimeZone(date_default_timezone_get()));
 
         $message
             ->setSubject(MailMessageHelper::sanitizeText($mail->subject()))
@@ -119,7 +123,7 @@ final readonly class MailMessageImportService
             ->setCc($addresses($mail->cc()))
             ->setBcc($addresses($mail->bcc()))
             ->setReplyTo($address($mail->replyTo()))
-            ->setDate($mail->date()?->toDateTimeImmutable())
+            ->setDate($date)
             ->setText(MailMessageHelper::sanitizeText($mail->text()))
             ->setHtml(MailMessageHelper::sanitizeText($mail->html()))
             ->setInReplyTo(MailMessageHelper::extractMessageIds($mail->header('In-Reply-To')?->getRawValue()))
